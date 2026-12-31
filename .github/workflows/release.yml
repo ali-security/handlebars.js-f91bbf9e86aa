@@ -2,16 +2,12 @@ name: Release
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - master
-    tags:
-      - '*'
 
 jobs:
   publish-aws-s3:
     name: Publish to AWS S3
     runs-on: 'ubuntu-latest'
+    timeout-minutes: 30
     environment: 'builds.handlebarsjs.com.s3.amazonaws.com'
     steps:
       - name: Checkout

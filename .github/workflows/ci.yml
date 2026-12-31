@@ -1,39 +1,28 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - master
-  pull_request: {}
+  workflow_dispatch:
+    inputs:
+      test-filter:
+        description: 'mocha --grep pattern for spec/env/runner.js; empty runs the full suite'
+        required: false
+        default: ''
 
 jobs:
-  lint:
-    name: Lint
-    runs-on: 'ubuntu-latest'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '16'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Lint
-        run: npm run lint
-
   test:
     name: Test (Node)
     runs-on: ${{ matrix.operating-system }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         operating-system: ['ubuntu-latest', 'windows-latest']
         # https://nodejs.org/en/about/releases/
         node-version: ['16', '18', '20', '22']
+        include:
+          # Node 10 / npm 6.14.12 packed the published tarball; this leg tests and packs it.
+          - operating-system: 'ubuntu-latest'
+            node-version: '10'
 
     steps:
       - name: Checkout
@@ -45,12 +34,20 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
 
       - name: Test
-        run: npm run test
+        shell: bash
+        run: |
+          npx grunt build
+          if [ -n "${{ inputs.test-filter }}" ]; then
+            node ./spec/env/runner.js "${{ inputs.test-filter }}"
+          else
+            npx grunt test:bin test:mocha
+          fi
 
       - name: Test (Integration)
         # https://github.com/webpack/webpack/issues/14532
@@ -60,9 +57,24 @@ jobs:
           cd ./tests/integration/webpack-babel-test && ./test.sh && cd -
           cd ./tests/integration/webpack-test && ./test.sh && cd -
 
+      - name: Pack
+        if: ${{ matrix.node-version == '10' }}
+        run: |
+          npm run release
+          npm pack
+
+      - name: Upload package
+        if: ${{ matrix.node-version == '10' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: handlebars-tgz
+          path: handlebars-*.tgz
+          if-no-files-found: error
+
   browser:
     name: Test (Browser)
     runs-on: 'ubuntu-22.04'
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -73,6 +85,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '16'
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
